@@ -35,8 +35,26 @@ def test_login_navigation_and_live_refresh_in_chrome() -> None:
         page.wait_for_url(BASE_URL + "/")
         assert page.locator("h1").inner_text() == "Batches"
 
-        page.click("table a >> nth=0")
+        # import a batch through the real form (multipart upload from the browser)
+        page.goto(BASE_URL + "/migrations/new")
+        page.fill("input[name=name]", "browser test")
+        page.set_input_files(
+            "input[name=file]",
+            files=[
+                {
+                    "name": "users.csv",
+                    "mimeType": "text/csv",
+                    "buffer": b"src_user,src_password,dst_user,dst_password\nold,old-pass,new,new-pass\n",
+                }
+            ],
+        )
+        page.fill("input[name=src_host]", os.environ.get("E2E_MAIL_HOST", "greenmail"))
+        page.fill("input[name=dst_host]", os.environ.get("E2E_MAIL_HOST", "greenmail"))
+        page.fill("input[name=src_port]", os.environ.get("E2E_MAIL_PORT", "3993"))
+        page.fill("input[name=dst_port]", os.environ.get("E2E_MAIL_PORT", "3993"))
+        page.click("main button[type=submit]")  # not the "Sign out" button in the header
         page.wait_for_selector("table[data-poll]")
+        assert "Imported 1 mailboxes" in page.content()
         assert "built-in method" not in page.content()
         with page.expect_response(lambda r: "/api/batches/" in r.url and r.status == 200, timeout=20_000):
             pass  # the live refresh (app.js) is allowed by the CSP and authenticated
