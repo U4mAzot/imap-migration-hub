@@ -71,8 +71,11 @@ jobs:
           curl -sk -b "imh_session=$TOKEN" https://localhost:8443/ | grep -q "<h1>Batches</h1>" \
             || { echo "session token does not work"; exit 1; }
           set +e
-          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
-            zap-full-scan.py -t https://localhost:8443/ -c rules.tsv -m 3 -T 30 \
+          # ZAP joins the stack's Docker network and scans the app container directly
+          # (HTTPS via Caddy is covered by the end-to-end tests)
+          NETWORK="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$($COMPOSE ps -q web)")"
+          docker run --rm --network "$NETWORK" -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-full-scan.py -t http://web:8080/ -c rules.tsv -m 3 -T 30 \
             -r zap-report.html -J zap-report.json -w zap-report.md \
             -z "-config replacer.full_list(0).description=session \
                 -config replacer.full_list(0).enabled=true \
@@ -80,7 +83,7 @@ jobs:
                 -config replacer.full_list(0).matchstr=Cookie \
                 -config replacer.full_list(0).regex=false \
                 -config replacer.full_list(0).replacement=imh_session=$TOKEN \
-                -config globalexcludeurl.url_list.url(0).regex=^https://localhost:8443/logout.*$ \
+                -config globalexcludeurl.url_list.url(0).regex=^http://web:8080/logout.*$ \
                 -config globalexcludeurl.url_list.url(0).enabled=true"
           status=$?
           set -e
