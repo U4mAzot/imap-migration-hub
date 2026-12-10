@@ -15,7 +15,21 @@ h1 small { color: var(--muted); font-weight: 400; font-size: .9rem; }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
   padding: .75rem 1.5rem; background: var(--card); border-bottom: 1px solid var(--line); }
 .topbar nav { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
-.brand { font-weight: 700; text-decoration: none; color: var(--text); }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 700; text-decoration: none; color: var(--text); }
+.topbar nav a, .topbar nav button.link { text-decoration: none; color: var(--muted); font-weight: 500; }
+.topbar nav a:hover, .topbar nav button.link:hover { color: var(--accent); }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: .5rem 0; overflow-wrap: anywhere; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; margin: 1rem 0; }
+.stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; display: flex; flex-direction: column; }
+.stat-value { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.stat-label { color: var(--muted); font-size: .85rem; }
+.stat.ok .stat-value { color: var(--ok); }
+.stat.busy .stat-value { color: #3538cd; }
+.stat.bad { border-color: #fecdca; }
+.stat.bad .stat-value { color: var(--danger); }
+td.mailbox a { font-weight: 600; text-decoration: none; }
+td.mailbox a:hover { text-decoration: underline; }
+.server { display: block; color: var(--muted); font-size: .82rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
 .card.narrow { max-width: 420px; margin: 3rem auto; }
 .card.warn { border-color: var(--warn); }

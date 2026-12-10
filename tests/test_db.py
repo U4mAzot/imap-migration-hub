@@ -131,7 +131,8 @@ def test_heartbeat(store: Store, vault: Vault, clock: FakeClock) -> None:
     assert current is not None
     assert current.progress.percent == 30
     assert current.log_tail == "line"
-    assert store.heartbeat(job.id, "w", 60) is Status.RUNNING  # no progress: keeps the old one
+    assert store.heartbeat(job.id, "w", 60, engine="imapsync") is Status.RUNNING  # no progress: keeps the old one
+    assert store.get_job(job.id).engine == "imapsync"  # type: ignore[union-attr]
     assert store.get_job(job.id).progress.done == 3  # type: ignore[union-attr]
     assert store.heartbeat(job.id, "other", 60) is None
 

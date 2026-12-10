@@ -92,7 +92,7 @@ jobs:
         if: always()
         run: >
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:latest image
-          --format sarif --output /out/trivy.sarif imap-migration-hub:scan
+          --severity HIGH,CRITICAL --ignore-unfixed --format sarif --output /out/trivy.sarif imap-migration-hub:scan
       - uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:

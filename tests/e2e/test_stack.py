@@ -180,10 +180,10 @@ def test_attachment_cleanup(client: httpx.Client) -> None:
     batch_id = int(r.headers["location"].split("/")[2].split("?")[0])
     preview = by_line(start(client, batch_id, "dry"))[2]
     assert preview["status"] == "done", preview
-    assert preview["items"] == 1
+    assert preview["attachments"] == 1
     done = by_line(start(client, batch_id, "run"))[2]
     assert done["status"] == "done", done
-    assert done["items"] == 1
+    assert done["attachments"] == 1
     assert folder_size("new", "new-pass", "Projekty") == 2  # cleaned copy replaced the original
     archive = os.environ.get("E2E_ARCHIVE_DIR")
     if archive:

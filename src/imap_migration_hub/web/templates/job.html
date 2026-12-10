@@ -2,8 +2,8 @@
 {% block title %}Job {{ job.id }} · IMAP Migration Hub{% endblock %}
 {% block content %}
 <p><a href="/batches/{{ batch.id }}">← {{ batch.name }}</a></p>
-<h1>{{ job.source }}</h1>
-{% if job.target %}<p class="lead">→ {{ job.target }}</p>{% endif %}
+<h1>{{ job.src_user }}</h1>
+<p class="lead">{{ job.src_server }}{% if job.dst_user %} → {% if job.dst_user != job.src_user %}{{ job.dst_user }} · {% endif %}{{ job.dst_server }}{% endif %}</p>
 <section class="card" id="job" data-poll="/api/jobs/{{ job.id }}">
   <dl class="facts">
     <dt>Status</dt><dd><span class="badge {{ job.status }}" data-field="status">{{ job.status_label }}</span> <span class="muted" data-field="mode">{{ job.mode }}</span></dd>

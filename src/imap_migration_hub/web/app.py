@@ -103,6 +103,10 @@ def job_view(job: Job) -> dict[str, Any]:
         "line": job.line,
         "source": f"{job.src_user} @ {job.src_host}:{job.src_port}",
         "target": f"{job.dst_user} @ {job.dst_host}:{job.dst_port}" if job.dst_user else None,
+        "src_user": job.src_user,
+        "src_server": f"{job.src_host}:{job.src_port}",
+        "dst_user": job.dst_user,
+        "dst_server": f"{job.dst_host}:{job.dst_port}" if job.dst_user else None,
         "status": job.status.value,
         "status_label": STATUS_LABELS[job.status],
         "mode": labels[job.mode] if job.mode else "",
@@ -112,7 +116,8 @@ def job_view(job: Job) -> dict[str, Any]:
         "skipped": job.progress.skipped,
         "total": job.progress.total,
         "changed": job.progress.changed,
-        "items": job.progress.items,
+        # not "items": Jinja would resolve j.items to dict.items()
+        "attachments": job.progress.items,
         "bytes": _size(job.progress.bytes),
         "folder": job.progress.folder,
         "note": job.progress.note,
@@ -125,8 +130,10 @@ def job_view(job: Job) -> dict[str, Any]:
 
 
 def batch_view(batch: Batch) -> dict[str, Any]:
-    finished = sum(batch.counts.get(s.value, 0) for s in (Status.DONE,))
+    finished = batch.counts.get(Status.DONE.value, 0)
     problems = sum(batch.counts.get(s.value, 0) for s in (Status.FAILED, Status.NEEDS_ATTENTION))
+    running = sum(batch.counts.get(s.value, 0) for s in (Status.RUNNING, Status.CANCELLING))
+    waiting = sum(batch.counts.get(s.value, 0) for s in (Status.QUEUED, Status.RETRY))
     return {
         "id": batch.id,
         "name": batch.name,
@@ -135,6 +142,8 @@ def batch_view(batch: Batch) -> dict[str, Any]:
         "active": batch.active,
         "done": finished,
         "problems": problems,
+        "running": running,
+        "waiting": waiting,
         "counts": {STATUS_LABELS[Status(k)]: v for k, v in sorted(batch.counts.items())},
         "created": _ts(batch.created_at),
         "created_by": batch.created_by,
@@ -178,14 +187,19 @@ def create_app(
                 return PlainTextResponse("Length required", status_code=411)
             if int(length) > max_upload + MULTIPART_OVERHEAD:
                 return PlainTextResponse("Upload too large", status_code=413)
-            origin = request.headers.get("origin") or request.headers.get("referer")
+            # Browsers send "Origin: null" in some privacy modes; then fall back to the Referer.
+            # The CSRF token stays the real protection, this check is defence in depth.
+            origin = request.headers.get("origin")
+            if not origin or origin == "null":
+                origin = request.headers.get("referer")
             if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
                 return PlainTextResponse("Cross-origin request blocked", status_code=403)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = CSP
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # same-origin, not no-referrer: with no-referrer Chrome sends "Origin: null" on form posts
+        response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"

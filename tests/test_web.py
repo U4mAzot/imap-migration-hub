@@ -186,6 +186,22 @@ def test_cross_origin_post_blocked(authed: tuple[TestClient, str]) -> None:
     assert r.status_code == 403
 
 
+def test_null_origin_from_real_browsers_is_accepted(client: TestClient) -> None:
+    """Chrome sends "Origin: null" on form posts in some modes; the login must still work (regression)."""
+    token = csrf_of(client.get("/login").text)
+    data = {"username": "admin", "password": ADMIN_PASSWORD, "csrf": token}
+    r = client.post("/login", data=data, headers={"Origin": "null"}, follow_redirects=False)
+    assert r.status_code == 303
+    page = client.get("/")
+    r = client.post(
+        "/logout",
+        data={"csrf": csrf_of(page.text)},
+        headers={"Origin": "null", "Referer": "https://evil.example/"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 403  # null origin falls back to the Referer, which is foreign
+
+
 def test_upload_size_limit(settings: Settings, app_store: Store) -> None:
     app = create_app(replace(settings, max_upload_kb=1), store=app_store, vault=Vault(KEY), resolver=public_resolver)
     client = TestClient(app, base_url="http://hub.test")
@@ -209,7 +225,7 @@ def test_security_headers(client: TestClient) -> None:
     assert "frame-ancestors 'none'" in h["Content-Security-Policy"]
     assert h["X-Frame-Options"] == "DENY"
     assert h["X-Content-Type-Options"] == "nosniff"
-    assert h["Referrer-Policy"] == "no-referrer"
+    assert h["Referrer-Policy"] == "same-origin"
     assert h["Cache-Control"] == "no-store"
     assert h["Cross-Origin-Embedder-Policy"] == "require-corp"
     assert "server" not in {k.lower() for k in h}
@@ -377,6 +393,8 @@ def test_cleanup_flow(authed: tuple[TestClient, str], app_store: Store) -> None:
     assert batch.options["folders"] == ["INBOX", "Sent"]
     page = client.get("/batches/1")
     assert "Preview" in page.text
+    assert "0 attachments" in page.text
+    assert "built-in method" not in page.text  # regression: j.items used to render dict.items()
     assert "2024-01-01" in page.text
     for bad, message in (({"before": "01.01.2024"}, "YYYY-MM-DD"), ({"since": "2025-01-01"}, "earlier than")):
         r = client.post(

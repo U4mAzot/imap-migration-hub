@@ -15,6 +15,12 @@
                               start · watch       passwords                   └──► attachment archive (file share)
 ```
 
+| Batch with live progress | One mailbox with its log |
+|---|---|
+| ![Batch](docs/screenshots/batch.png) | ![Job](docs/screenshots/job.png) |
+| **Attachment clean-up** | **Dashboard (dark mode)** |
+| ![Clean-up](docs/screenshots/cleanup.png) | ![Dashboard](docs/screenshots/dashboard-dark.png) |
+
 ---
 
 ## Polski
@@ -68,10 +74,10 @@ na żywo. Nie trzeba już uruchamiać imapsync ręcznie dla każdego użytkownik
 
 ```bash
 git clone https://github.com/U4mAzot/imap-migration-hub && cd imap-migration-hub
-docker build -t imap-migration-hub:latest .
+IMG=ghcr.io/u4mazot/imap-migration-hub:latest                  # gotowy obraz (amd64 + arm64)
 cp .env.example .env
-docker run --rm imap-migration-hub:latest gen-key              # -> IMH_SECRET_KEY
-docker run --rm -it imap-migration-hub:latest hash-password    # -> IMH_ADMIN_PASSWORD_HASH
+docker run --rm $IMG gen-key                                   # -> IMH_SECRET_KEY
+docker run --rm -it $IMG hash-password                         # -> IMH_ADMIN_PASSWORD_HASH
 mkdir -p archive && sudo chown 10001 archive                   # albo zamontuj udział SMB/NFS
 docker compose --profile tls up -d                             # HTTPS przez Caddy (ustaw HUB_DOMAIN)
 ```
@@ -119,7 +125,7 @@ Migration* and watches every mailbox progress live, instead of running imapsync 
 |---|---|
 | **CI** | ruff (incl. Bandit rules), ruff format, mypy `--strict`, pytest on Python 3.11 / 3.12 / 3.13 with **real IMAP servers** (pymap over STARTTLS), coverage gate 85% (currently ~97%), Docker build + smoke test |
 | **Security** | CodeQL (Python + JavaScript, security-extended), Bandit, pip-audit, gitleaks, security test suite, Trivy image scan (fails on fixable HIGH/CRITICAL), weekly schedule |
-| **E2E + DAST** | full Docker stack (Caddy HTTPS + web + worker + real imapsync) against a GreenMail server: login test, dry run, migration, wrong-password handling, attachment archiving; then an **authenticated OWASP ZAP full scan** of the running app |
+| **E2E + DAST** | full Docker stack (Caddy HTTPS + web + worker + real imapsync) against a GreenMail server: login test, dry run, migration, wrong-password handling, attachment archiving, plus a **real Chrome** session (login, live refresh, no CSP/JS errors); then an **authenticated OWASP ZAP full scan** of the running app |
 
 ### Configuration
 

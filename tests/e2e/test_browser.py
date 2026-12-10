@@ -1,0 +1,48 @@
+"""Real-browser smoke test of the running stack (CI only).
+
+HTTP-client tests cannot see what only a browser does: Origin headers on form posts, cookies with
+SameSite, CSP blocking scripts, JavaScript errors. A regression here once made login impossible in
+Chrome while every other test was green.
+"""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+
+BASE_URL = os.environ.get("E2E_BASE_URL", "")
+if not BASE_URL:
+    pytest.skip("E2E_BASE_URL not set", allow_module_level=True)
+playwright = pytest.importorskip("playwright.sync_api")
+
+
+def test_login_navigation_and_live_refresh_in_chrome() -> None:
+    problems: list[str] = []
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("E2E_BROWSER_PATH") or None)
+        context = browser.new_context(ignore_https_errors=True)  # Caddy's internal CA
+        page = context.new_page()
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: problems.append(str(e)))
+
+        page.goto(BASE_URL + "/login")
+        page.fill("input[name=username]", "admin")
+        page.fill("input[name=password]", os.environ["E2E_ADMIN_PASSWORD"])
+        page.click("button[type=submit]")
+        page.wait_for_url(BASE_URL + "/")
+        assert page.locator("h1").inner_text() == "Batches"
+
+        page.click("table a >> nth=0")
+        page.wait_for_selector("table[data-poll]")
+        assert "built-in method" not in page.content()
+        with page.expect_response(lambda r: "/api/batches/" in r.url and r.status == 200, timeout=20_000):
+            pass  # the live refresh (app.js) is allowed by the CSP and authenticated
+
+        page.click("text=Sign out")
+        page.wait_for_url(BASE_URL + "/login")
+        context.close()
+        browser.close()
+    assert problems == [], problems

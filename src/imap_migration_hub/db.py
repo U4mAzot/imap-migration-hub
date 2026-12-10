@@ -351,20 +351,27 @@ class Store:
             return _job(conn.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone())
 
     def heartbeat(
-        self, job_id: int, owner: str, lease_seconds: int, progress: Progress | None = None, log_tail: str | None = None
+        self,
+        job_id: int,
+        owner: str,
+        lease_seconds: int,
+        progress: Progress | None = None,
+        log_tail: str | None = None,
+        engine: str | None = None,
     ) -> Status | None:
         """Extend the lease and save progress. Returns the current status, or None if the lease was lost."""
         now = self.clock()
         with self.connect(immediate=True) as conn:
             cur = conn.execute(
                 "UPDATE jobs SET lease_expires_at=?, updated_at=?, progress=COALESCE(?, progress), "
-                "log_tail=COALESCE(?, log_tail) WHERE id=? AND lease_owner=? "
+                "log_tail=COALESCE(?, log_tail), engine=COALESCE(?, engine) WHERE id=? AND lease_owner=? "
                 "AND status IN (SELECT value FROM json_each(?))",
                 (
                     now + lease_seconds,
                     now,
                     json.dumps(progress.to_dict()) if progress is not None else None,
                     log_tail,
+                    engine,
                     job_id,
                     owner,
                     ACTIVE_LEASE,

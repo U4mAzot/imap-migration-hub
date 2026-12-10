@@ -26,7 +26,7 @@ function renderProgress(cell, job, kind) {
   var info = document.createElement("span");
   info.className = "muted";
   if (kind === "clean") {
-    info.textContent = job.done + (job.total ? "/" + job.total : "") + " messages · " + job.items + " attachments · " + job.bytes;
+    info.textContent = job.done + (job.total ? "/" + job.total : "") + " messages · " + job.attachments + " attachments · " + job.bytes;
   } else {
     info.textContent = job.done + " copied · " + job.skipped + " already there · " + job.bytes;
   }

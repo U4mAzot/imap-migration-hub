@@ -6,6 +6,14 @@
   <a class="button secondary" href="/batches/{{ batch.id }}/report.csv">Download report</a>
 </div>
 
+<div class="stats">
+  <div class="stat"><span class="stat-value">{{ batch.total }}</span><span class="stat-label">Mailboxes</span></div>
+  <div class="stat ok"><span class="stat-value">{{ batch.done }}</span><span class="stat-label">Done</span></div>
+  <div class="stat busy"><span class="stat-value">{{ batch.running }}</span><span class="stat-label">Running</span></div>
+  <div class="stat"><span class="stat-value">{{ batch.waiting }}</span><span class="stat-label">Queued / retrying</span></div>
+  <div class="stat {{ 'bad' if batch.problems else '' }}"><span class="stat-value">{{ batch.problems }}</span><span class="stat-label">Need attention</span></div>
+</div>
+
 <section class="card">
   <div class="actions">
     {% for value, label in modes %}
@@ -55,7 +63,8 @@
   {% for j in jobs %}
     <tr data-job="{{ j.id }}">
       <td>{{ j.line }}</td>
-      <td><a href="/jobs/{{ j.id }}">{{ j.source }}</a>{% if j.target %}<br><span class="muted">→ {{ j.target }}</span>{% endif %}</td>
+      <td class="mailbox"><a href="/jobs/{{ j.id }}">{{ j.src_user }}</a>
+        <span class="server">{{ j.src_server }}{% if j.dst_user %} → {% if j.dst_user != j.src_user %}{{ j.dst_user }} · {% endif %}{{ j.dst_server }}{% endif %}</span></td>
       <td><span class="badge {{ j.status }}" data-field="status">{{ j.status_label }}</span><br><span class="muted" data-field="mode">{{ j.mode }}</span></td>
       <td data-field="progress">{% include "_progress.html" %}</td>
       <td class="muted" data-field="detail">{{ j.error or j.note or "" }}</td>

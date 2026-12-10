@@ -54,6 +54,7 @@ class RunState:
     progress: Progress = field(default_factory=Progress)
     stop: bool = False  # cancel requested or lease lost
     lost: bool = False  # lease lost: another worker owns the job now
+    engine: str | None = None
 
 
 @dataclass
@@ -161,7 +162,9 @@ class JobRunner:
         def heartbeat() -> None:
             while not stop_heartbeat.wait(self.heartbeat_seconds):
                 progress, text = snapshot()
-                status = self.store.heartbeat(job.id, self.owner, self.settings.lease_seconds, progress, text)
+                status = self.store.heartbeat(
+                    job.id, self.owner, self.settings.lease_seconds, progress, text, engine=state.engine
+                )
                 if status is None:
                     state.lost = state.stop = True
                 elif status is Status.CANCELLING:
@@ -194,14 +197,14 @@ class JobRunner:
                 secrets_.append(target.password)
                 redact = Redactor(secrets_)
                 engine = self.engines.for_migration(self.settings.engine)
-                engine_name = engine.name
+                engine_name = state.engine = engine.name
                 write_log(f"Engine: {engine.name}")
                 result = engine.migrate(source, target, ctx)
             else:
                 redact = Redactor(secrets_)
                 batch = self.store.get_batch(job.batch_id)
                 options = CleanOptions.from_dict(batch.options if batch else {})
-                engine_name = self.engines.cleaner.name
+                engine_name = state.engine = self.engines.cleaner.name
                 result = self.engines.cleaner.clean(source, options, self.settings.archive_dir, ctx)
             return finish(Status.DONE, result=result)
         except CancelledError:

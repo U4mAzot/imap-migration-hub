@@ -3,7 +3,7 @@
 #   docker compose --profile tls up -d   # + Caddy with automatic HTTPS on ports 80/443
 
 x-hub: &hub
-  image: imap-migration-hub:latest
+  image: ${HUB_IMAGE:-ghcr.io/u4mazot/imap-migration-hub:latest}
   build: .
   env_file: .env
   volumes:
