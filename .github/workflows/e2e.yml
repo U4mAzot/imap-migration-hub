@@ -67,6 +67,9 @@ jobs:
           cp .zap/rules.tsv zap/
           TOKEN="$(cat "$RUNNER_TEMP/session.txt")"
           echo "::add-mask::$TOKEN"
+          # the scan must run authenticated, otherwise it only sees the login page
+          curl -sk -b "imh_session=$TOKEN" https://localhost:8443/ | grep -q "<h1>Batches</h1>" \
+            || { echo "session token does not work"; exit 1; }
           set +e
           docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
             zap-full-scan.py -t https://localhost:8443/ -c rules.tsv -m 3 -T 30 \
@@ -82,6 +85,10 @@ jobs:
           status=$?
           set -e
           cat zap/zap-report.md >> "$GITHUB_STEP_SUMMARY" || true
+          cat zap/zap-report.md || true
+          echo "--- requests seen by the app during the scan ---"
+          $COMPOSE logs --no-color web | grep -oE '"(GET|POST) [^ ?]+[^ ]* HTTP/[0-9.]+" [0-9]+' \
+            | sed -E 's/[0-9]+ HTTP/N HTTP/' | sort | uniq -c | sort -rn | head -40 || true
           echo "ZAP exit code: $status (0 = clean, 1 = FAIL alerts, 2 = WARN alerts, 3 = error)"
           exit $status
 
