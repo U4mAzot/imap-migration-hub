@@ -41,6 +41,14 @@ def client(settings: Settings, app_store: Store) -> TestClient:
     return TestClient(app, base_url="http://hub.test")
 
 
+def flash(r) -> str:  # type: ignore[no-untyped-def]
+    """The status message set by a redirect (kept in a short-lived cookie, never in the URL)."""
+    from urllib.parse import unquote
+
+    cookie = next((h for h in r.headers.get_list("set-cookie") if h.startswith("imh_flash=")), "")
+    return unquote(cookie.split(";")[0].split("=", 1)[1]) if cookie else ""
+
+
 def csrf_of(html: str) -> str:
     match = HIDDEN.search(html)
     assert match, "no CSRF token in the page"
@@ -167,7 +175,7 @@ def test_csrf_required_for_state_changes(authed: tuple[TestClient, str]) -> None
     client, token = authed
     assert upload(client, "wrong").status_code == 403
     r = upload(client, token)
-    batch_id = r.headers["location"].split("/")[2].split("?")[0]
+    batch_id = r.headers["location"].split("/")[2]
     for path in (
         f"/batches/{batch_id}/start",
         f"/batches/{batch_id}/cancel",
@@ -255,8 +263,11 @@ def test_import_batch(authed: tuple[TestClient, str], app_store: Store) -> None:
     client, token = authed
     r = upload(client, token)
     assert r.status_code == 303
-    assert "Imported+2+mailboxes,+1+rows+rejected" in r.headers["location"]
+    assert flash(r) == "Imported 2 mailboxes, 1 rows rejected"
+    assert "?" not in r.headers["location"]
     page = client.get(r.headers["location"])
+    assert "Imported 2 mailboxes" in page.text  # shown once ...
+    assert "Imported 2 mailboxes" not in client.get(r.headers["location"]).text  # ... then gone
     assert page.status_code == 200
     assert "1 CSV rows were rejected" in page.text
     assert "Line 3" in page.text
@@ -303,29 +314,30 @@ def test_batch_lifecycle(authed: tuple[TestClient, str], app_store: Store) -> No
     client, token = authed
     upload(client, token)
     r = client.post("/batches/1/start", data={"csrf": token, "mode": "check"}, follow_redirects=False)
-    assert "Queued+2+jobs" in r.headers["location"]
+    assert flash(r) == "Queued 2 jobs"
     assert {j.mode for j in app_store.list_jobs(1)} == {Mode.CHECK}
     assert client.post("/batches/1/start", data={"csrf": token, "mode": "explode"}).status_code == 400
 
     job = app_store.claim("w", 60, 5)
     assert job is not None
     r = client.post("/batches/1/delete", data={"csrf": token}, follow_redirects=False)
-    assert "Stop+the+running+jobs+first" in r.headers["location"]
+    assert flash(r) == "Stop the running jobs first"
     r = client.post("/batches/1/cancel", data={"csrf": token}, follow_redirects=False)
-    assert "Cancelling+2+jobs" in r.headers["location"]
+    assert flash(r) == "Cancelling 2 jobs"
     app_store.finish(job.id, "w", Status.NEEDS_ATTENTION, error="login failed")
 
     r = client.post(
         "/batches/1/start", data={"csrf": token, "mode": "run", "only_problems": "true"}, follow_redirects=False
     )
-    assert "Queued+2+jobs" in r.headers["location"]  # needs_attention + cancelled
+    assert flash(r) == "Queued 2 jobs"  # needs_attention + cancelled
     app_store.request_cancel(1)
     r = client.post("/batches/1/wipe", data={"csrf": token}, follow_redirects=False)
-    assert "Stored+passwords+erased" in r.headers["location"]
+    assert flash(r) == "Stored passwords erased"
     assert not any(j.has_credentials for j in app_store.list_jobs(1))
     assert "erased" in client.get("/batches/1").text
     r = client.post("/batches/1/delete", data={"csrf": token}, follow_redirects=False)
-    assert r.headers["location"].startswith("/?msg=Batch+1+deleted")
+    assert r.headers["location"] == "/"
+    assert flash(r) == "Batch 1 deleted"
     assert client.get("/batches/1").status_code == 404
     assert client.get("/api/batches/1").status_code == 404
 
@@ -338,13 +350,13 @@ def test_job_pages(authed: tuple[TestClient, str], app_store: Store, settings: S
     assert page.status_code == 200
     assert "anna@a.pl" in page.text
     r = client.post(f"/jobs/{job_id}/start", data={"csrf": token, "mode": "dry"}, follow_redirects=False)
-    assert r.headers["location"].endswith("msg=Queued")
+    assert flash(r) == "Queued"
     r = client.post(f"/jobs/{job_id}/start", data={"csrf": token, "mode": "dry"}, follow_redirects=False)
-    assert "cannot+be+queued" in r.headers["location"]
+    assert flash(r) == "This job cannot be queued now"
     r = client.post(f"/jobs/{job_id}/cancel", data={"csrf": token}, follow_redirects=False)
-    assert r.headers["location"].endswith("msg=Cancelling")
+    assert flash(r) == "Cancelling"
     r = client.post(f"/jobs/{job_id}/cancel", data={"csrf": token}, follow_redirects=False)
-    assert "Nothing+to+cancel" in r.headers["location"]
+    assert flash(r) == "Nothing to cancel"
     assert client.get(f"/api/jobs/{job_id}").json()["job"]["status"] == "cancelled"
     assert client.get(f"/jobs/{job_id}/log").status_code == 404
     settings.logs_dir.mkdir(parents=True, exist_ok=True)
@@ -463,3 +475,12 @@ def test_invalid_input_is_not_reflected(authed: tuple[TestClient, str]) -> None:
     )
     assert r.status_code == 400
     assert "probe-1234" not in r.text
+
+
+def test_redirects_never_leave_the_app(authed: tuple[TestClient, str]) -> None:
+    client, token = authed
+    upload(client, token)
+    for path in ("/batches/1/start", "/batches/1/cancel", "/batches/1/wipe"):
+        r = client.post(path, data={"csrf": token, "mode": "check"}, follow_redirects=False)
+        assert r.headers["location"] == "/batches/1"
+    assert "msg=" not in r.headers["location"]

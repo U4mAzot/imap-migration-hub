@@ -25,6 +25,8 @@ BASE_URL = os.environ.get("E2E_BASE_URL", "")
 IMAP_PORT = int(os.environ.get("E2E_IMAP_PORT", "3143"))
 SERVER = os.environ.get("E2E_MAIL_HOST", "greenmail")  # as seen from the containers
 SERVER_PORT = os.environ.get("E2E_MAIL_PORT", "3993")
+# Caddy's internal root CA, copied out of the container by the workflow; TLS is verified, not skipped.
+VERIFY: str | bool = os.environ.get("E2E_CA_BUNDLE") or True
 CSRF = re.compile(r'name="csrf" value="([^"]+)"')
 
 if not BASE_URL:
@@ -75,7 +77,7 @@ def seeded() -> None:
 
 @pytest.fixture(scope="module")
 def client(seeded: None) -> Iterator[httpx.Client]:
-    with httpx.Client(base_url=BASE_URL, verify=False, timeout=30) as c:  # noqa: S501 - Caddy's internal CA
+    with httpx.Client(base_url=BASE_URL, verify=VERIFY, timeout=30) as c:
         page = c.get("/login")
         token = CSRF.search(page.text).group(1)  # type: ignore[union-attr]
         r = c.post("/login", data={"username": "admin", "password": os.environ["E2E_ADMIN_PASSWORD"], "csrf": token})
@@ -134,7 +136,7 @@ def test_migration_with_imapsync(client: httpx.Client) -> None:
         files={"file": ("users.csv", csv.encode(), "text/csv")},
     )
     assert r.status_code == 303, r.text
-    batch_id = int(r.headers["location"].split("/")[2].split("?")[0])
+    batch_id = int(r.headers["location"].split("/")[2])
 
     jobs = by_line(start(client, batch_id, "check"))
     assert jobs[2]["status"] == "done", jobs[2]
@@ -177,7 +179,7 @@ def test_attachment_cleanup(client: httpx.Client) -> None:
         files={"file": ("c.csv", b"user,password\nnew,new-pass\n", "text/csv")},
     )
     assert r.status_code == 303, r.text
-    batch_id = int(r.headers["location"].split("/")[2].split("?")[0])
+    batch_id = int(r.headers["location"].split("/")[2])
     preview = by_line(start(client, batch_id, "dry"))[2]
     assert preview["status"] == "done", preview
     assert preview["attachments"] == 1
@@ -194,6 +196,6 @@ def test_attachment_cleanup(client: httpx.Client) -> None:
 
 def test_csrf_and_auth_enforced_on_the_stack(client: httpx.Client) -> None:
     assert client.post("/batches/1/wipe", data={"csrf": "forged"}).status_code == 403
-    with httpx.Client(base_url=BASE_URL, verify=False) as anonymous:  # noqa: S501
+    with httpx.Client(base_url=BASE_URL, verify=VERIFY) as anonymous:
         assert anonymous.get("/api/batches/1").status_code == 401
         assert anonymous.get("/", follow_redirects=False).status_code == 303

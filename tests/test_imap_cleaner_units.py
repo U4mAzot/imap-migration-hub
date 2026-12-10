@@ -210,6 +210,8 @@ def test_strip_attachments_archives_files(tmp_path: Path) -> None:
     files = sorted(p.name for p in archive.iterdir())
     assert files == ["___faktura.pdf", "___faktura_2.pdf"]  # traversal neutralised, names de-duplicated
     assert (archive / "___faktura.pdf").read_bytes() == b"PDFDATA" * 100
+    assert (archive / "___faktura.pdf").stat().st_mode & 0o777 == 0o600  # confidential: owner only
+    assert archive.stat().st_mode & 0o777 == 0o700
     text = msg.as_string()
     assert "PDFDATA" not in text
     notes = [p.get_payload(decode=True).decode() for p in msg.walk() if p.get_content_type() == "text/plain"]

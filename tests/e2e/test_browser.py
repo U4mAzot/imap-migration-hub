@@ -23,7 +23,8 @@ def test_login_navigation_and_live_refresh_in_chrome() -> None:
     problems: list[str] = []
     with playwright.sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("E2E_BROWSER_PATH") or None)
-        context = browser.new_context(ignore_https_errors=True)  # Caddy's internal CA
+        # Chrome uses the system trust store, where the workflow installed Caddy's root CA
+        context = browser.new_context()
         page = context.new_page()
         page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: problems.append(str(e)))

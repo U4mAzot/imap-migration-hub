@@ -27,6 +27,7 @@ jobs:
         run: |
           pip install -e . pytest httpx playwright
           python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends libnss3-tools
 
       - name: Build image and generate secrets
         run: |
@@ -43,11 +44,21 @@ jobs:
           echo "ARCHIVE_PATH=./e2e-archive" >> "$GITHUB_ENV"
           echo "HUB_IMAGE=imap-migration-hub:latest" >> "$GITHUB_ENV"  # test the image built from this commit
 
-      - name: Start the stack
+      - name: Start the stack and trust its TLS certificate
         run: |
           $COMPOSE up -d --no-build
           for i in $(seq 1 60); do
-            if curl -skf https://localhost:8443/healthz >/dev/null; then echo "stack is up"; exit 0; fi
+            # Caddy creates its internal root CA on start; tests verify TLS against it instead of skipping checks
+            if $COMPOSE cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-root.crt 2>/dev/null \
+               && curl -sf --cacert caddy-root.crt https://localhost:8443/healthz >/dev/null; then
+              echo "stack is up"
+              echo "E2E_CA_BUNDLE=$PWD/caddy-root.crt" >> "$GITHUB_ENV"
+              # Chrome on Linux reads the NSS store
+              mkdir -p "$HOME/.pki/nssdb"
+              certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password 2>/dev/null || true
+              certutil -d "sql:$HOME/.pki/nssdb" -A -t "C,," -n caddy-e2e -i caddy-root.crt
+              exit 0
+            fi
             sleep 2
           done
           $COMPOSE ps; $COMPOSE logs; exit 1
@@ -72,7 +83,7 @@ jobs:
           TOKEN="$(cat "$RUNNER_TEMP/session.txt")"
           echo "::add-mask::$TOKEN"
           # the scan must run authenticated, otherwise it only sees the login page
-          curl -sk -b "imh_session=$TOKEN" https://localhost:8443/ | grep -q "<h1>Batches</h1>" \
+          curl -s --cacert caddy-root.crt -b "imh_session=$TOKEN" https://localhost:8443/ | grep -q "<h1>Batches</h1>" \
             || { echo "session token does not work"; exit 1; }
           set +e
           # ZAP joins the stack's Docker network and scans the app container directly

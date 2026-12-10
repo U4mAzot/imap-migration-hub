@@ -5,12 +5,13 @@ from __future__ import annotations
 import csv
 import hmac
 import io
+import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -37,6 +38,8 @@ from imap_migration_hub.security import (
 
 HERE = Path(__file__).parent
 SESSION_COOKIE = "imh_session"
+FLASH_COOKIE = "imh_flash"
+LOCAL_PATH = re.compile(r"/(?:(?:batches|jobs)/\d+)?")
 PRELOGIN_COOKIE = "imh_prelogin"
 # A real scrypt hash of a random string: verified when the user name is wrong, so timing does not
 # reveal whether the user exists.
@@ -223,12 +226,28 @@ def create_app(
         return templates.TemplateResponse(request, name, context, status_code=status_code)
 
     def page(request: Request, user: tuple[str, str], name: str, **context: Any) -> HTMLResponse:
-        return render(request, name, {"user": user[0], "csrf": user[1], **context})
+        flash = request.cookies.get(FLASH_COOKIE)
+        msg = unquote(flash)[:200] if flash else None
+        response = render(request, name, {"user": user[0], "csrf": user[1], "msg": msg, **context})
+        if flash:
+            response.delete_cookie(FLASH_COOKIE)
+        return response
 
-    def back(url: str, message: str | None = None) -> RedirectResponse:
+    def back(path: str, message: str | None = None) -> RedirectResponse:
+        """Redirect to one of our own pages; the status message travels in a short-lived cookie, not the URL."""
+        if not LOCAL_PATH.fullmatch(path):
+            path = "/"
+        response = RedirectResponse(path, status_code=303)
         if message:
-            url += ("&" if "?" in url else "?") + "msg=" + message.replace(" ", "+")
-        return RedirectResponse(url, status_code=303)
+            response.set_cookie(
+                FLASH_COOKIE,
+                quote(message[:200]),
+                max_age=60,
+                httponly=True,
+                secure=settings.cookie_secure,
+                samesite="strict",
+            )
+        return response
 
     def get_batch_or_404(batch_id: int) -> Batch:
         batch = store.get_batch(batch_id)
@@ -359,7 +378,7 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def dashboard(request: Request, user: User) -> HTMLResponse:
         batches = [batch_view(b) for b in store.list_batches()]
-        return page(request, user, "dashboard.html", batches=batches, msg=request.query_params.get("msg"))
+        return page(request, user, "dashboard.html", batches=batches)
 
     @app.get("/migrations/new", response_class=HTMLResponse)
     def new_migration(request: Request, user: User) -> HTMLResponse:
@@ -412,7 +431,7 @@ def create_app(
             client_ip(request),
         )
         return back(
-            f"/batches/{batch_id}",
+            f"/batches/{int(batch_id)}",
             f"Imported {len(rows)} mailboxes" + (f", {len(rejected)} rows rejected" if rejected else ""),
         )
 
@@ -520,7 +539,6 @@ def create_app(
             batch=batch_view(batch),
             jobs=jobs,
             modes=[(m.value, labels[m]) for m in Mode],
-            msg=request.query_params.get("msg"),
         )
 
     @app.post("/batches/{batch_id}/start")
@@ -533,7 +551,7 @@ def create_app(
         only_problems: Annotated[bool, Form()] = False,
     ) -> Response:
         check_csrf(user, csrf)
-        get_batch_or_404(batch_id)
+        batch = get_batch_or_404(batch_id)
         selected = parse_mode(mode)
         job_ids = None
         if only_problems:
@@ -544,38 +562,38 @@ def create_app(
             ]
         n = store.enqueue(batch_id, selected, job_ids)
         store.audit(user[0], f"batch.start.{selected.value}", f"batch {batch_id}: {n} jobs", client_ip(request))
-        return back(f"/batches/{batch_id}", f"Queued {n} jobs" if n else "Nothing to queue")
+        return back(f"/batches/{batch.id}", f"Queued {n} jobs" if n else "Nothing to queue")
 
     @app.post("/batches/{batch_id}/cancel")
     def cancel_batch(
         request: Request, user: User, batch_id: int, csrf: Annotated[str, Form(max_length=200)] = ""
     ) -> Response:
         check_csrf(user, csrf)
-        get_batch_or_404(batch_id)
+        batch = get_batch_or_404(batch_id)
         n = store.request_cancel(batch_id)
         store.audit(user[0], "batch.cancel", f"batch {batch_id}: {n} jobs", client_ip(request))
-        return back(f"/batches/{batch_id}", f"Cancelling {n} jobs")
+        return back(f"/batches/{batch.id}", f"Cancelling {n} jobs")
 
     @app.post("/batches/{batch_id}/wipe")
     def wipe_batch(
         request: Request, user: User, batch_id: int, csrf: Annotated[str, Form(max_length=200)] = ""
     ) -> Response:
         check_csrf(user, csrf)
-        get_batch_or_404(batch_id)
+        batch = get_batch_or_404(batch_id)
         n = store.wipe_batch_credentials(batch_id)
         store.audit(user[0], "batch.wipe", f"batch {batch_id}: {n} jobs", client_ip(request))
-        return back(f"/batches/{batch_id}", "Stored passwords erased")
+        return back(f"/batches/{batch.id}", "Stored passwords erased")
 
     @app.post("/batches/{batch_id}/delete")
     def delete_batch(
         request: Request, user: User, batch_id: int, csrf: Annotated[str, Form(max_length=200)] = ""
     ) -> Response:
         check_csrf(user, csrf)
-        get_batch_or_404(batch_id)
+        batch = get_batch_or_404(batch_id)
         if not store.delete_batch(batch_id):
-            return back(f"/batches/{batch_id}", "Stop the running jobs first")
+            return back(f"/batches/{batch.id}", "Stop the running jobs first")
         store.audit(user[0], "batch.delete", f"batch {batch_id}", client_ip(request))
-        return back("/", f"Batch {batch_id} deleted")
+        return back("/", f"Batch {batch.id} deleted")
 
     @app.get("/batches/{batch_id}/report.csv")
     def batch_report(request: Request, user: User, batch_id: int) -> Response:
@@ -640,7 +658,6 @@ def create_app(
             log_tail=job.log_tail,
             batch=batch_view(batch),
             modes=[(m.value, labels[m]) for m in Mode],
-            msg=request.query_params.get("msg"),
         )
 
     @app.post("/jobs/{job_id}/start")
@@ -655,7 +672,7 @@ def create_app(
         job = get_job_or_404(job_id)
         n = store.enqueue(job.batch_id, parse_mode(mode), [job.id])
         store.audit(user[0], f"job.start.{mode}", f"job {job_id}", client_ip(request))
-        return back(f"/jobs/{job_id}", "Queued" if n else "This job cannot be queued now")
+        return back(f"/jobs/{job.id}", "Queued" if n else "This job cannot be queued now")
 
     @app.post("/jobs/{job_id}/cancel")
     def cancel_job(
@@ -665,7 +682,7 @@ def create_app(
         job = get_job_or_404(job_id)
         n = store.request_cancel(job.batch_id, [job.id])
         store.audit(user[0], "job.cancel", f"job {job_id}", client_ip(request))
-        return back(f"/jobs/{job_id}", "Cancelling" if n else "Nothing to cancel")
+        return back(f"/jobs/{job.id}", "Cancelling" if n else "Nothing to cancel")
 
     @app.get("/jobs/{job_id}/log")
     def job_log(request: Request, user: User, job_id: int) -> Response:
