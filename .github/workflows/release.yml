@@ -1,6 +1,8 @@
 name: Release
 
 on:
+  release:
+    types: [published]  # publish a release (tag vX.Y.Z) in the GitHub UI to ship the image
   push:
     tags: ["v*.*.*"]
 
@@ -17,8 +19,10 @@ jobs:
 
       - name: Version must match the package
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          grep -q "^version = \"$VERSION\"" pyproject.toml || { echo "tag $GITHUB_REF_NAME != pyproject version"; exit 1; }
+          TAG="${{ github.event.release.tag_name || github.ref_name }}"
+          VERSION="${TAG#v}"
+          grep -q "^version = \"$VERSION\"" pyproject.toml || { echo "tag $TAG != pyproject version"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
@@ -47,10 +51,14 @@ jobs:
           docker run --rm "$IMAGE:$VERSION" --version | grep -q "$VERSION"
           docker run --rm --entrypoint imapsync "$IMAGE:$VERSION" --version
 
-      - name: GitHub release with notes from CHANGELOG.md
+      - name: Release notes from CHANGELOG.md
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk -v v="## $VERSION" '$0 == v {found=1; next} /^## / && found {exit} found' CHANGELOG.md > notes.md
           printf '\n### Docker image\n\n```bash\ndocker pull %s:%s\n```\n' "$IMAGE" "$VERSION" >> notes.md
-          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
+          fi
