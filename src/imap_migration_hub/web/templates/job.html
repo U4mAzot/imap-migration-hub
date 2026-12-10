@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Job {{ job.id }} · IMAP Migration Hub{% endblock %}
+{% block content %}
+<p><a href="/batches/{{ batch.id }}">← {{ batch.name }}</a></p>
+<h1>{{ job.source }}</h1>
+{% if job.target %}<p class="lead">→ {{ job.target }}</p>{% endif %}
+<section class="card" id="job" data-poll="/api/jobs/{{ job.id }}">
+  <dl class="facts">
+    <dt>Status</dt><dd><span class="badge {{ job.status }}" data-field="status">{{ job.status_label }}</span> <span class="muted" data-field="mode">{{ job.mode }}</span></dd>
+    <dt>Attempts</dt><dd data-field="attempts">{{ job.attempts }}</dd>
+    <dt>Engine</dt><dd data-field="engine">{{ job.engine or "-" }}</dd>
+    <dt>Progress</dt><dd data-field="progress">{% with j=job %}{% include "_progress.html" %}{% endwith %}</dd>
+    <dt>Details</dt><dd data-field="detail">{{ job.error or job.note or "-" }}</dd>
+    <dt>Passwords</dt><dd>{{ "stored (encrypted)" if job.has_credentials else "erased" }}</dd>
+  </dl>
+  <div class="actions">
+    {% for value, label in modes %}
+    <form method="post" action="/jobs/{{ job.id }}/start" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="mode" value="{{ value }}">
+      <button type="submit" class="secondary">{{ label }}</button>
+    </form>
+    {% endfor %}
+    <form method="post" action="/jobs/{{ job.id }}/cancel" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary">Cancel</button>
+    </form>
+    <a class="button secondary" href="/jobs/{{ job.id }}/log">Download full log</a>
+  </div>
+</section>
+<h2>Log (latest lines, passwords redacted)</h2>
+<pre class="log" data-field="log">{{ log_tail }}</pre>
+{% endblock %}

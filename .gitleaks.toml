@@ -1,0 +1,8 @@
+title = "imap-migration-hub gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures contain fake passwords by design"
+paths = ['''^tests/''']

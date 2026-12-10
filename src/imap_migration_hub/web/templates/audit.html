@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Audit log · IMAP Migration Hub{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<table>
+  <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+    <tr><td><time datetime="{{ e.at }}">{{ e.at }}</time></td><td>{{ e.actor }}</td><td><code>{{ e.action }}</code></td><td>{{ e.detail }}</td><td>{{ e.ip or "" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

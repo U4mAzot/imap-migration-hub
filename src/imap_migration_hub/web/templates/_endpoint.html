@@ -1,0 +1,15 @@
+{# macro-like include: prefix, title, form #}
+<fieldset>
+  <legend>{{ title }}</legend>
+  <label>Default server <input name="{{ prefix }}host" value="{{ form.get(prefix ~ 'host', '') }}" placeholder="imap.example.com" maxlength="253"></label>
+  <div class="row">
+    <label>Port <input name="{{ prefix }}port" value="{{ form.get(prefix ~ 'port', '') }}" inputmode="numeric" placeholder="993 / 143" maxlength="5"></label>
+    <label>Encryption
+      <select name="{{ prefix }}security">
+        <option value="ssl" {% if form.get(prefix ~ 'security', 'ssl') == 'ssl' %}selected{% endif %}>SSL/TLS (993)</option>
+        <option value="starttls" {% if form.get(prefix ~ 'security') == 'starttls' %}selected{% endif %}>STARTTLS (143)</option>
+      </select>
+    </label>
+  </div>
+  <p class="hint">Used for rows where the CSV has no host, port or security column.</p>
+</fieldset>

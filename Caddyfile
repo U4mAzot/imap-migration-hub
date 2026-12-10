@@ -1,0 +1,9 @@
+# Automatic HTTPS (Let's Encrypt) for HUB_DOMAIN; "localhost" uses Caddy's internal CA.
+{$HUB_DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 2MB
+	}
+	reverse_proxy web:8080
+	header -Server
+}

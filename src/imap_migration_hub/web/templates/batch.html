@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ batch.name }} · IMAP Migration Hub{% endblock %}
+{% block content %}
+<div class="row between">
+  <h1>{{ batch.name }} <small>#{{ batch.id }} · {{ "Migration" if batch.kind == "migrate" else "Attachment clean-up" }}</small></h1>
+  <a class="button secondary" href="/batches/{{ batch.id }}/report.csv">Download report</a>
+</div>
+
+<section class="card">
+  <div class="actions">
+    {% for value, label in modes %}
+    <form method="post" action="/batches/{{ batch.id }}/start" class="inline"
+          {% if value == "run" %}data-confirm="{{ 'Start copying mail for all ready mailboxes?' if batch.kind == 'migrate' else 'Move attachments to the archive and change the messages on the server?' }}"{% endif %}>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="mode" value="{{ value }}">
+      <button type="submit" class="{{ 'primary' if value == 'run' else 'secondary' }}">{{ label }}</button>
+    </form>
+    {% endfor %}
+    <form method="post" action="/batches/{{ batch.id }}/start" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="mode" value="run">
+      <input type="hidden" name="only_problems" value="true">
+      <button type="submit" class="secondary">Retry failed</button>
+    </form>
+    <form method="post" action="/batches/{{ batch.id }}/cancel" class="inline" data-confirm="Cancel all queued and running jobs?">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary">Cancel</button>
+    </form>
+    <form method="post" action="/batches/{{ batch.id }}/wipe" class="inline" data-confirm="Erase the stored passwords? The batch cannot be run again afterwards.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="danger">Erase passwords</button>
+    </form>
+    <form method="post" action="/batches/{{ batch.id }}/delete" class="inline" data-confirm="Delete this batch and its history?">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="danger">Delete batch</button>
+    </form>
+  </div>
+  <p class="hint">Passwords: {% if batch.wiped %}erased <time datetime="{{ batch.wiped }}">{{ batch.wiped }}</time>{% else %}stored encrypted, erased after a successful run or automatically after the retention period{% endif %}.</p>
+  {% if batch.kind == "clean" %}
+  <p class="hint">Messages older than <strong>{{ batch.options.before }}</strong>{% if batch.options.since %} and newer than <strong>{{ batch.options.since }}</strong>{% endif %},
+    larger than {{ batch.options.min_size_kb }} KB, folders: {{ "all" if batch.options.all_folders else batch.options.folders | join(", ") }}.</p>
+  {% endif %}
+</section>
+
+{% if batch.rejected %}
+<details class="card warn">
+  <summary>{{ batch.rejected | length }} CSV rows were rejected and not imported</summary>
+  <ul>{% for r in batch.rejected %}<li>Line {{ r.line }}: {{ r.errors | join("; ") }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+<table id="jobs" data-poll="/api/batches/{{ batch.id }}">
+  <thead><tr><th>Line</th><th>Mailbox</th><th>Status</th><th>Progress</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for j in jobs %}
+    <tr data-job="{{ j.id }}">
+      <td>{{ j.line }}</td>
+      <td><a href="/jobs/{{ j.id }}">{{ j.source }}</a>{% if j.target %}<br><span class="muted">→ {{ j.target }}</span>{% endif %}</td>
+      <td><span class="badge {{ j.status }}" data-field="status">{{ j.status_label }}</span><br><span class="muted" data-field="mode">{{ j.mode }}</span></td>
+      <td data-field="progress">{% include "_progress.html" %}</td>
+      <td class="muted" data-field="detail">{{ j.error or j.note or "" }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

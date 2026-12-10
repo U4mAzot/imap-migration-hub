@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}IMAP Migration Hub{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">IMAP Migration Hub</a>
+    {% if user %}
+    <nav>
+      <a href="/migrations/new">New migration</a>
+      <a href="/cleanups/new">Attachment clean-up</a>
+      <a href="/audit">Audit log</a>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="link" type="submit">Sign out ({{ user }})</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+  <main>
+    {% if msg %}<p class="flash" role="status">{{ msg }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer>v{{ version }} · passwords are encrypted at rest and erased automatically</footer>
+</body>
+</html>

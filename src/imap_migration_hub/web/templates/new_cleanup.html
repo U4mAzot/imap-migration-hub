@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Attachment clean-up · IMAP Migration Hub{% endblock %}
+{% block content %}
+<h1>Attachment clean-up</h1>
+<p class="lead">Moves attachments from old messages to the file server (the archive volume) and leaves a note with the
+  file path in each message. Originals are deleted only after the cleaned copy was saved.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<section class="card">
+  <form method="post" action="/cleanups" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Name <input name="name" value="{{ form.get('name', '') }}" maxlength="120"></label>
+    <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+    <p class="hint">Columns: <code>user, password</code> and optionally <code>host, port, security</code>.
+      <a href="/templates/cleanup.csv">Download a template</a>.</p>
+    {% with prefix="", title="Mail server" %}{% include "_endpoint.html" %}{% endwith %}
+    <fieldset>
+      <legend>Which messages</legend>
+      <div class="row">
+        <label>Older than <input type="date" name="before" value="{{ form.get('before', '') }}" required></label>
+        <label>Newer than (optional) <input type="date" name="since" value="{{ form.get('since', '') }}"></label>
+        <label>Minimum size (KB) <input type="number" name="min_size_kb" min="0" value="{{ form.get('min_size_kb', 100) }}"></label>
+      </div>
+      <label>Folders (comma separated) <input name="folders" value="{{ form.get('folders', 'INBOX') }}"></label>
+      <label class="check"><input type="checkbox" name="all_folders" value="true" {% if form.get('all_folders') %}checked{% endif %}> All folders except Trash, Junk and Drafts</label>
+      <label class="check"><input type="checkbox" name="include_inline" value="true" {% if form.get('include_inline') %}checked{% endif %}> Also inline images (e.g. signature logos)</label>
+      <label class="check"><input type="checkbox" name="keep_eml_backup" value="true" {% if form.get('keep_eml_backup', true) %}checked{% endif %}> Keep a full .eml copy of every changed message in the archive</label>
+    </fieldset>
+    <button type="submit">Import mailboxes</button>
+    <p class="hint">After the import run "Preview" first: it lists what would be moved without changing anything.</p>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,60 @@
+# Production-style stack. Copy .env.example to .env and fill it in first.
+#   docker compose up -d                 # web on 127.0.0.1:8080 (put your own reverse proxy in front)
+#   docker compose --profile tls up -d   # + Caddy with automatic HTTPS on ports 80/443
+
+x-hub: &hub
+  image: imap-migration-hub:latest
+  build: .
+  env_file: .env
+  volumes:
+    - hub-data:/data
+    - ${ARCHIVE_PATH:-./archive}:/archive
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  web:
+    <<: *hub
+    command: ["serve", "--forwarded-allow-ips", "*"]
+    ports:
+      - "127.0.0.1:${HUB_PORT:-8080}:8080"
+
+  worker:
+    <<: *hub
+    command: ["worker"]
+    healthcheck:
+      disable: true
+    stop_grace_period: 2m
+    depends_on:
+      web:
+        condition: service_healthy
+
+  caddy:
+    profiles: [tls]
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTP_PORT:-80}:80"
+    environment:
+      HUB_DOMAIN: ${HUB_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      web:
+        condition: service_healthy
+
+volumes:
+  hub-data:
+  caddy-data:

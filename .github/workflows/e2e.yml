@@ -1,0 +1,102 @@
+name: E2E + DAST
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-dast:
+    name: End-to-end (Docker stack + GreenMail) and OWASP ZAP scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE: docker compose -f docker-compose.yml -f docker-compose.e2e.yml --profile tls
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install pytest httpx
+
+      - name: Build image and generate secrets
+        run: |
+          docker build -t imap-migration-hub:latest .
+          ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          echo "::add-mask::$ADMIN_PASSWORD"
+          echo "E2E_ADMIN_PASSWORD=$ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          {
+            echo "IMH_SECRET_KEY=$(docker run --rm imap-migration-hub:latest gen-key)"
+            echo "IMH_ADMIN_USER=admin"
+            echo "IMH_ADMIN_PASSWORD_HASH=$(echo "$ADMIN_PASSWORD" | docker run --rm -i imap-migration-hub:latest hash-password --stdin)"
+          } > .env
+          mkdir -m 777 e2e-archive
+          echo "ARCHIVE_PATH=./e2e-archive" >> "$GITHUB_ENV"
+
+      - name: Start the stack
+        run: |
+          $COMPOSE up -d --no-build
+          for i in $(seq 1 60); do
+            if curl -skf https://localhost:8443/healthz >/dev/null; then echo "stack is up"; exit 0; fi
+            sleep 2
+          done
+          $COMPOSE ps; $COMPOSE logs; exit 1
+
+      - name: End-to-end tests
+        env:
+          E2E_BASE_URL: https://localhost:8443
+          E2E_IMAP_PORT: "3143"
+          E2E_SESSION_FILE: ${{ runner.temp }}/session.txt
+        run: pytest -p no:cacheprovider tests/e2e -v
+
+      - name: Archive on the file share contains the attachment
+        run: |
+          sudo find e2e-archive -type f | tee archive.txt
+          grep -q 'plan.pdf$' archive.txt
+          grep -q 'original.eml$' archive.txt
+
+      - name: OWASP ZAP full scan (authenticated)
+        run: |
+          mkdir -m 777 zap
+          cp .zap/rules.tsv zap/
+          TOKEN="$(cat "$RUNNER_TEMP/session.txt")"
+          echo "::add-mask::$TOKEN"
+          set +e
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-full-scan.py -t https://localhost:8443/ -c rules.tsv -m 3 -T 30 \
+            -r zap-report.html -J zap-report.json -w zap-report.md \
+            -z "-config replacer.full_list(0).description=session \
+                -config replacer.full_list(0).enabled=true \
+                -config replacer.full_list(0).matchtype=REQ_HEADER \
+                -config replacer.full_list(0).matchstr=Cookie \
+                -config replacer.full_list(0).regex=false \
+                -config replacer.full_list(0).replacement=imh_session=$TOKEN \
+                -config globalexcludeurl.url_list.url(0).regex=^https://localhost:8443/logout.*$ \
+                -config globalexcludeurl.url_list.url(0).enabled=true"
+          status=$?
+          set -e
+          cat zap/zap-report.md >> "$GITHUB_STEP_SUMMARY" || true
+          echo "ZAP exit code: $status (0 = clean, 1 = FAIL alerts, 2 = WARN alerts, 3 = error)"
+          exit $status
+
+      - name: Logs
+        if: always()
+        run: $COMPOSE logs --no-color > stack.log 2>&1 || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-dast-reports
+          path: |
+            zap/zap-report.*
+            stack.log
+
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down -v

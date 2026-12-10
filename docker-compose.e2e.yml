@@ -1,0 +1,27 @@
+# End-to-end test stack used by CI: the real image + Caddy (HTTPS) + GreenMail as the mail server.
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml --profile tls up -d --build
+x-e2e-env: &e2e-env
+  IMH_ALLOW_PRIVATE_HOSTS: "true"   # GreenMail runs in the same Docker network
+  IMH_TLS_VERIFY: "false"           # GreenMail uses a self-signed certificate
+  IMH_ALLOWED_PORTS: "3993"
+  IMH_RETRY_BASE_SECONDS: "2"
+  IMH_MAX_ATTEMPTS: "2"
+
+services:
+  web:
+    environment: *e2e-env
+  worker:
+    environment: *e2e-env
+  caddy:
+    environment:
+      HUB_DOMAIN: localhost
+    ports: !override
+      - "127.0.0.1:8443:443"
+  greenmail:
+    image: greenmail/standalone:2.1.8
+    environment:
+      GREENMAIL_OPTS: >-
+        -Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0
+        -Dgreenmail.users=old:old-pass@example.com,new:new-pass@example.com,clean:clean-pass@example.com
+    ports:
+      - "127.0.0.1:3143:3143"

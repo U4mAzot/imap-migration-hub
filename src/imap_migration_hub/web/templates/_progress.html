@@ -1,0 +1,2 @@
+{% if j.percent is not none %}<progress max="100" value="{{ j.percent }}"></progress> {{ j.percent }}%<br>{% endif %}
+<span class="muted">{% if batch.kind == "clean" %}{{ j.done }}{% if j.total %}/{{ j.total }}{% endif %} messages · {{ j.items }} attachments · {{ j.bytes }}{% else %}{{ j.done }} copied · {{ j.skipped }} already there · {{ j.bytes }}{% endif %}</span>
