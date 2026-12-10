@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install pytest httpx
+      - run: pip install -e . pytest httpx
 
       - name: Build image and generate secrets
         run: |
