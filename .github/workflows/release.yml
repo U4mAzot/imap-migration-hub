@@ -3,8 +3,6 @@ name: Release
 on:
   release:
     types: [published]  # publish a release (tag vX.Y.Z) in the GitHub UI to ship the image
-  push:
-    tags: ["v*.*.*"]
 
 permissions:
   contents: write  # GitHub release
@@ -19,7 +17,7 @@ jobs:
 
       - name: Version must match the package
         run: |
-          TAG="${{ github.event.release.tag_name || github.ref_name }}"
+          TAG="${{ github.event.release.tag_name }}"
           VERSION="${TAG#v}"
           grep -q "^version = \"$VERSION\"" pyproject.toml || { echo "tag $TAG != pyproject version"; exit 1; }
           echo "TAG=$TAG" >> "$GITHUB_ENV"
