@@ -13,6 +13,7 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -188,6 +189,7 @@ def create_app(
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
         if not request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-store"
         if settings.cookie_secure:
@@ -251,6 +253,13 @@ def create_app(
         if request.url.path.startswith("/api/"):
             return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
         return render(request, "error.html", {"status": exc.status_code, "detail": exc.detail}, exc.status_code)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> Response:
+        # FastAPI's default 422 body echoes the submitted values back; answer generically instead
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": "invalid request"}, status_code=400)
+        return render(request, "error.html", {"status": 400, "detail": "Invalid request"}, 400)
 
     @app.exception_handler(Exception)
     async def crash(request: Request, exc: Exception) -> Response:  # never leak a stack trace

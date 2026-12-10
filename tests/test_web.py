@@ -211,6 +211,7 @@ def test_security_headers(client: TestClient) -> None:
     assert h["X-Content-Type-Options"] == "nosniff"
     assert h["Referrer-Policy"] == "no-referrer"
     assert h["Cache-Control"] == "no-store"
+    assert h["Cross-Origin-Embedder-Policy"] == "require-corp"
     assert "server" not in {k.lower() for k in h}
     assert "<script>" not in r.text.replace('<script src="/static/app.js" defer></script>', "")  # no inline JS
 
@@ -336,7 +337,7 @@ def test_job_pages(authed: tuple[TestClient, str], app_store: Store, settings: S
     assert log.text == "hello log"
     assert "attachment" in log.headers["content-disposition"]
     assert client.get("/jobs/9999").status_code == 404
-    assert client.get("/jobs/abc").status_code in (404, 422)
+    assert client.get("/jobs/abc").status_code == 400
 
 
 def test_report_escapes_formulas(authed: tuple[TestClient, str]) -> None:
@@ -429,3 +430,18 @@ def test_dummy_hash_is_well_formed() -> None:
     assert len(base64.b64decode(parts[4])) == 16
     assert len(base64.b64decode(parts[5])) == 32
     assert verify_password("anything", DUMMY_HASH) is False
+
+
+def test_invalid_input_is_not_reflected(authed: tuple[TestClient, str]) -> None:
+    client, token = authed
+    probe = "<script>probe-1234</script>"
+    r = client.post("/batches/1/start", data={"csrf": token, "mode": "run", "only_problems": probe})
+    assert r.status_code == 400
+    assert "probe-1234" not in r.text
+    r = client.post(
+        "/cleanups",
+        data={"csrf": token, "min_size_kb": probe, "before": "2024-01-01"},
+        files={"file": ("c.csv", b"user,password\na,b\n", "text/csv")},
+    )
+    assert r.status_code == 400
+    assert "probe-1234" not in r.text

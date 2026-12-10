@@ -1,1 +1,4 @@
 # OWASP ZAP rule configuration: <rule id>\t<IGNORE|INFO|WARN|FAIL>\t<reason>
+# Every IGNORE needs a reason; everything else fails the build.
+90027	IGNORE	(Cookie Slack Detector: the scan injects the session cookie into every request, so dropping it cannot be observed; login enforcement is covered by test_pages_require_login)
+2	IGNORE	(Private IP Disclosure: the audit log and imapsync logs intentionally show client and server addresses to the signed-in operator)
